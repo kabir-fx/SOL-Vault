@@ -40,7 +40,7 @@ pub struct InitializeVault<'info> {
 
     /// The vault state PDA that will store vault metadata
     #[account(
-        init,
+        init_if_needed,
         payer = user,
         seeds = [b"state", user.key().as_ref()],
         bump,
