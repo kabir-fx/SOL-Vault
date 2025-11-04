@@ -1,29 +1,28 @@
-# SOL Vault
+# Solana Token Vault
 
 ![Project Banner](./assets/vault.png)
 
-A secure Solana smart contract that implements a programmable SOL vault system, allowing users to deposit and withdraw SOL with automatic target amount management.
+A secure Solana smart contract that implements a programmable token vault system, allowing users to deposit and withdraw any SPL token with automatic target amount management.
 
 ## 🚀 Features
 
-- **Vault Initialization**: Create personalized SOL vaults with configurable target amounts
-- **Secure Deposits**: Deposit SOL into vault PDAs with automatic balance tracking
-- **Flexible Withdrawals**: Withdraw SOL from vaults using PDA signing authority
+- **Vault Initialization**: Create personalized token vaults for any SPL token with configurable target amounts
+- **Secure Deposits**: Deposit tokens into vault associated token accounts with automatic balance tracking
+- **Flexible Withdrawals**: Withdraw tokens from vaults using PDA signing authority
 - **Auto-Withdrawal**: Automatic withdrawal when target vault amount is reached
+- **Multi-Token Support**: Works with any SPL token including SOL (wrapped)
 - **PDA Security**: Uses Program Derived Addresses for secure, deterministic account management
 
 ### Verifiable addresses (Devnet)
 
-#### NOTE - Vault adddress currently has 0 balance, refer the tests for more context.
-
-- Vault Address: [5hvm9t71H2YjGpUkNKiu474E9Yk5eguudwbXQpPNhm8C](https://explorer.solana.com/address/5hvm9t71H2YjGpUkNKiu474E9Yk5eguudwbXQpPNhm8C?cluster=devnet)
-- Vault State Address: [J442izCkh3Y5LSMy8vW9A852YbuvQaXWCb7qNWymby75](https://explorer.solana.com/address/J442izCkh3Y5LSMy8vW9A852YbuvQaXWCb7qNWymby75?cluster=devnet)
+- Vault Address: [2edPKQcwc7ysGP7xP5EvhRcrBfGpg3WUfftvXXrm6Sxz](https://explorer.solana.com/address/2edPKQcwc7ysGP7xP5EvhRcrBfGpg3WUfftvXXrm6Sxz?cluster=devnet)
+- Vault State Address: [DWeJiiaUEdkn1YcYueu1VjgjDmoc7CxUa4qPsEr7MucX](https://explorer.solana.com/address/DWeJiiaUEdkn1YcYueu1VjgjDmoc7CxUa4qPsEr7MucX?cluster=devnet)
 
 ### Program Instructions
 
-1. **`initialize_vault`**: Creates vault PDAs and sets target amount
-2. **`deposit_sol`**: Transfers SOL from user to vault PDA
-3. **`withdraw_sol`**: Transfers SOL from vault PDA to user wallet
+1. **`initialize_vault`**: Creates vault state PDA and associated token account, sets target token amount
+2. **`save_tokens`**: Transfers tokens from user to vault associated token account
+3. **`withdraw_tokens`**: Transfers tokens from vault associated token account to user wallet
 
 ## 📋 Prerequisites
 
@@ -43,7 +42,7 @@ A secure Solana smart contract that implements a programmable SOL vault system, 
 
 2. **Install dependencies**
    ```bash
-   yarn install
+   npm install
    ```
 
 3. **Build the program**
@@ -53,7 +52,7 @@ A secure Solana smart contract that implements a programmable SOL vault system, 
 
 4. **Test the smart contract**
    ```bash
-   anchor test --provider.cluster devnet
+   anchor test
    ```
 
 ![Test Banner](./assets/tests.png)
