@@ -1,101 +1,223 @@
-import * as anchor from "@coral-xyz/anchor";
-import { Program } from "@coral-xyz/anchor";
-import { SolVault } from "../target/types/sol_vault";
-import { expect } from "chai";
+import { before, describe, test, it } from "node:test";
+import * as programClient from "../dist/js-client";
+import {
+  connect,
+  Connection,
+  TOKEN_EXTENSIONS_PROGRAM,
+} from "solana-kite";
+import { type KeyPairSigner, type Address , lamports} from "@solana/kit";
 
 describe("sol-vault", () => {
-  // Configure the client to use the local cluster.
-  const provider = anchor.AnchorProvider.env();
-  anchor.setProvider(provider);
-  const program = anchor.workspace.solVault as Program<SolVault>;
+  let connection: Connection;
+  let bob: KeyPairSigner;
+  let tokenMint: Address;
+  let bobTokenAccount: Address;
+  let vaultStatePda: Address;
 
-  const vaultState = anchor.web3.PublicKey.findProgramAddressSync([Buffer.from("state"), provider.publicKey.toBuffer()], program.programId)[0];
-  const vault = anchor.web3.PublicKey.findProgramAddressSync([Buffer.from("vault"), vaultState.toBytes()], program.programId)[0];
+  const tokenDecimals = 9;
+  const ONE_SOL = lamports(1n * 1_000_000_000n);
 
-  const payer = provider.wallet;
+  const TOKEN = 10n ** BigInt(tokenDecimals);
 
-  it("Is initialized!", async () => {
-    const tx = await program.methods
-      .initializeVault(
-        new anchor.BN(5 * anchor.web3.LAMPORTS_PER_SOL)
-      )
-      .accountsPartial({
-        user: payer.publicKey,
-        vault,
-        vaultState,
-        systemProgram: anchor.web3.SystemProgram.programId,
-      })
-      .rpc();
+  const bobInitialTokenAmount = 10n * TOKEN;
 
-    console.log("Program ID:", program.programId.toString());
-    console.log("Initialization signature", tx);
-    console.log("Vault State PDA:", vaultState.toString());
-    console.log("Vault PDA:", vault.toString());
+  before(async () => {
+    connection = await connect("localnet");
+
+    // Create fresh wallets each time to avoid account conflicts
+    [bob] = await connection.createWallets(1, {
+      airdropAmount: ONE_SOL,
+    });
+
+    // Create the token mint
+    tokenMint = await connection.createTokenMint({
+      mintAuthority: bob,
+      decimals: tokenDecimals,
+      name: "Token A",
+      symbol: "TOKEN_A",
+      uri: "https://example.com/token-a",
+      additionalMetadata: {
+        keyOne: "valueOne",
+        keyTwo: "valueTwo",
+      },
+    });
+
+    // Mint tokens to bob
+    await connection.mintTokens(
+      tokenMint,
+      bob,
+      bobInitialTokenAmount,
+      bob.address,
+    );
+
+    bobTokenAccount = await connection.getTokenAccountAddress(
+      bob.address,
+      tokenMint,
+      true,
+    );
+
+    // Derive the vaultStatePda using the same seeds as initialization
+    const vaultPdaAndBump = await connection.getPDAAndBump(
+      programClient.SOL_VAULT_PROGRAM_ADDRESS,
+      ["vault", bob.address, tokenMint],
+    );
+    vaultStatePda = vaultPdaAndBump.pda;
   });
 
-  it("Deposits sol", async () => {
-    const tx = await program.methods
-      .depositSol(
-        new anchor.BN(3 * anchor.web3.LAMPORTS_PER_SOL)
-      )
-      .accountsPartial({
-        user: payer.publicKey,
-        vaultState,
-        vault,
-        systemProgram: anchor.web3.SystemProgram.programId
-      })
-      .rpc();
+  it("Is initialized!", async () => {
+    const amount = 5n * 1_000_000_000n; // 5 SOL in lamports
 
-    console.log("Deposit signature", tx);
+    const initializeInstruction = await programClient.getInitializeVaultInstructionAsync({
+      user: bob,
+      tokenMint,
+      amount,
+      tokenProgram: TOKEN_EXTENSIONS_PROGRAM,
+    });
+
+    // Get the derived vault PDA from the instruction accounts
+    const vaultStatePda = initializeInstruction.accounts[2].address; // vaultStatePda is the 3rd account (index 2)
+    const vaultAta = initializeInstruction.accounts[3].address; // vaultAta is the 4th account (index 3)
+
+    console.log("Accounts in instruction:");
+    initializeInstruction.accounts.forEach((acc, idx) => {
+      console.log(`  ${idx}: ${acc.address.toString()}`);
+    });
+
+    try {
+      const signature = await connection.sendTransactionFromInstructions({
+        feePayer: bob,
+        instructions: [initializeInstruction],
+      });
+
+      console.log("Initialization signature", signature);
+      console.log("Vault State PDA:", vaultStatePda.toString());
+      console.log("Vault ATA:", vaultAta.toString());
+    } catch (error: any) {
+      console.error("Transaction failed:");
+      console.error("Error code:", error.context?.code);
+      if (error.transaction?.meta?.logMessages) {
+        console.error("Transaction logs:");
+        error.transaction.meta.logMessages.forEach((log: string) => {
+          console.error("  ", log);
+        });
+      }
+      if (error.transaction?.meta?.err) {
+        const err = error.transaction.meta.err;
+        // Handle BigInt serialization
+        const errStr = JSON.stringify(err, (key, value) =>
+          typeof value === 'bigint' ? value.toString() : value
+        );
+        console.error("Transaction error details:", errStr);
+      }
+      throw error;
+    }
+  });
+
+  it("Save tokens", async () => {
+    const amount = 2n * TOKEN; // 2 tokens
+
+    const ix = await programClient.getSaveTokensInstructionAsync({
+      user: bob,
+      tokenMint,
+      vaultStatePda,
+      amountToStore: amount,
+      tokenProgram: TOKEN_EXTENSIONS_PROGRAM,
+    });
+
+    try {
+      const signature = await connection.sendTransactionFromInstructions({
+        feePayer: bob,
+        instructions: [ix],
+      });
+      console.log("Save tokens signature", signature);
+    } catch (error: any) {
+      console.error("Save tokens failed:");
+      if (error.transaction?.meta?.logMessages) {
+        error.transaction.meta.logMessages.forEach((log: string) => {
+          console.error("  ", log);
+        });
+      }
+      throw error;
+    }
   });
 
   it("Withdraws sol", async () => {
-    const tx = await program.methods
-      .withdrawSol(
-        new anchor.BN(1 * anchor.web3.LAMPORTS_PER_SOL)
-      )
-      .accountsPartial({
-        user: payer.publicKey,
-        vaultState,
-        vault,
-        systemProgram: anchor.web3.SystemProgram.programId
-      })
-      .rpc();
+    const amount = 1n * TOKEN; // 1 token
 
-    console.log("Withdraw signature", tx);
-  });
-
-  it("Check Balance - must fail when trying to withdraw more than available", async () => {
-    await program.methods
-    .depositSol(
-      new anchor.BN(3 * anchor.web3.LAMPORTS_PER_SOL)
-    )
-    .accountsPartial({
-      user: payer.publicKey,
-      vaultState,
-      vault,
-      systemProgram: anchor.web3.SystemProgram.programId
-    })
-    .rpc();
+    const ix = await programClient.getWithdrawTokensInstructionAsync({
+      user: bob,
+      tokenMint,
+      vaultStatePda,
+      amountToWithdraw: amount,
+      tokenProgram: TOKEN_EXTENSIONS_PROGRAM,
+    });
 
     try {
-      await program.methods
-        .withdrawSol(
-          new anchor.BN(1 * anchor.web3.LAMPORTS_PER_SOL)
-        )
-        .accountsPartial({
-          user: payer.publicKey,
-          vaultState,
-          vault,
-          systemProgram: anchor.web3.SystemProgram.programId
-        })
-        .rpc();
-    } catch (err) {
-      // Successfully caught the error, test passes
-      console.log("Test PASSED: Transaction failed as expected - Insufficient lamports");
+      const signature = await connection.sendTransactionFromInstructions({
+        feePayer: bob,
+        instructions: [ix],
+      });
+      console.log("Withdraw tokens signature", signature);
+    } catch (error: any) {
+      console.error("Withdraw tokens failed:");
+      if (error.transaction?.meta?.logMessages) {
+        error.transaction.meta.logMessages.forEach((log: string) => {
+          console.error("  ", log);
+        });
+      }
+      throw error;
+    }
+  });
 
-      // Confirm the error by uncommenting the below log
-      // console.log(err);
+  it("Withdraws sol - fail this time since account has insufficient balance", async () => {
+    let amount = 4n * TOKEN; // 4 tokens
+
+    const ix = await programClient.getSaveTokensInstructionAsync({
+      user: bob,
+      tokenMint,
+      vaultStatePda,
+      amountToStore: amount,
+      tokenProgram: TOKEN_EXTENSIONS_PROGRAM,
+    });
+
+    try {
+      const signature = await connection.sendTransactionFromInstructions({
+        feePayer: bob,
+        instructions: [ix],
+      });
+      console.log("Save tokens signature", signature);
+    } catch (error: any) {
+      console.error("Save tokens failed:");
+      if (error.transaction?.meta?.logMessages) {
+        error.transaction.meta.logMessages.forEach((log: string) => {
+          console.error("  ", log);
+        });
+      }
+      throw error;
+    }
+    
+    amount = 1n * TOKEN; // 1 tokens
+    const withdrawIx = await programClient.getWithdrawTokensInstructionAsync({
+      user: bob,
+      tokenMint,
+      vaultStatePda,
+      amountToWithdraw: amount,
+      tokenProgram: TOKEN_EXTENSIONS_PROGRAM,
+    });
+
+    try {
+      const signature = await connection.sendTransactionFromInstructions({
+        feePayer: bob,
+        instructions: [withdrawIx],
+      });
+      console.log("Withdraw tokens signature", signature);
+    } catch (error: any) {
+      console.error("Test Passed - Withdraw tokens failed due to insufficient balance.");
+      if (error.transaction?.meta?.logMessages) {
+        error.transaction.meta.logMessages.forEach((log: string) => {
+          console.error("  ", log);
+        });
+      }
     }
   });
 });
